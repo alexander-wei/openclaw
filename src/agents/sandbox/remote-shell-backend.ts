@@ -39,6 +39,7 @@ type ResolvedRemoteRuntimePaths = {
 };
 export type RemoteShellSandboxBackendOptions = {
   createSession: () => Promise<RemoteShellSandboxSession>;
+  shell?: string;
   prepareCurrent?: () => Promise<void>;
   backendId?: string;
   runtimeId?: string;
@@ -104,6 +105,7 @@ class RemoteShellSandboxBackendImpl {
           command,
           workdir: remoteWorkdir,
           env: {},
+          shell: this.params.shell,
         });
         await this.ensureRuntime();
         const session = await this.createSession();
