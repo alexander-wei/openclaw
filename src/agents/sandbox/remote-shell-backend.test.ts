@@ -18,13 +18,13 @@ type RemoteShellUploadParams = Parameters<RemoteShellSandboxSession["uploadDirec
 
 const tempDirs = useAutoCleanupTempDirTracker(afterEach);
 
-function sandboxConfig(workspaceRoot: string, scope?: "session") {
+function sandboxConfig(workspaceRoot: string, scope?: "session", shell?: string) {
   const sandbox = {
     mode: "all",
     backend: "ssh",
     scope,
     workspaceAccess: "rw",
-    ssh: { target: "unused", workspaceRoot },
+    ssh: { target: "unused", workspaceRoot, ...(shell ? { shell } : {}) },
   } satisfies NonNullable<NonNullable<OpenClawConfig["agents"]>["defaults"]>["sandbox"];
   return resolveSandboxConfigForAgent({ agents: { defaults: { sandbox } } }, "test");
 }
@@ -82,6 +82,38 @@ async function createCommandCancellationFixture(
   createSession.mockClear();
   return { backend, session, createSession };
 }
+
+describe("remote shell command execution", () => {
+  it("passes the configured shell through the production backend", async () => {
+    const workspaceDir = tempDirs.make("remote-shell-configured-");
+    const session = sessionFor(workspaceDir);
+    const backend = await createBackend(
+      workspaceDir,
+      async () => session,
+      { cfg: sandboxConfig(path.join(workspaceDir, "remote")) },
+      { shell: "/bin/bash" },
+    );
+
+    const spec = await backend.buildExecSpec({
+      command: "printf '%s\\n' shell-proof",
+      env: {},
+      usePty: false,
+    });
+    const result = await spawnCommand(spec.argv, {
+      baseEnv: spec.env,
+      cwd: spec.cwd,
+      reject: false,
+    });
+    await backend.finalizeExec?.({
+      status: result.exitCode === 0 ? "completed" : "failed",
+      exitCode: result.exitCode,
+      timedOut: false,
+      token: spec.finalizeToken,
+    });
+
+    expect(result).toMatchObject({ exitCode: 0, stdout: "shell-proof\\n" });
+  });
+});
 
 describe("remote shell command cancellation", () => {
   it.each(["acquire", "clear", "upload"] as const)(
