@@ -63,7 +63,9 @@ jobs:
             exit 1
           fi
           echo "commit=$(git rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
-          echo "timestamp=$(git show -s --format=%cI HEAD)" >> "${GITHUB_OUTPUT}"
+          commit_timestamp="$(git show -s --format=%ct HEAD)"
+          timestamp="$(date -u -d "@${commit_timestamp}" +%Y-%m-%dT%H:%M:%SZ)"
+          echo "timestamp=${timestamp}" >> "${GITHUB_OUTPUT}"
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
 
       - name: Set up Docker Buildx
