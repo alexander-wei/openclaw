@@ -3,15 +3,8 @@ name: Publish Docker image to GHCR
 on:
   pull_request:
   push:
-    tags:
-      - "v[0-9]+.[0-9]+.[0-9]+"
-      - "v[0-9]+.[0-9]+.[0-9]+-*"
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: SemVer tag to publish (for example v1.2.3)
-        required: true
-        type: string
+    branches:
+      - main
 
 env:
   REGISTRY: ghcr.io
@@ -22,7 +15,7 @@ permissions:
 
 jobs:
   publish:
-    name: Build and publish multi-arch image
+    name: Build CI / publish on main
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -33,29 +26,16 @@ jobs:
         id: ref
         env:
           EVENT_NAME: ${{ github.event_name }}
-          PUSH_TAG: ${{ github.ref_name }}
-          DISPATCH_TAG: ${{ inputs.tag }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           if [[ "${EVENT_NAME}" == "pull_request" ]]; then
             echo "ref=${PR_SHA}" >> "${GITHUB_OUTPUT}"
-            echo "tag=v0.0.0-pr.${PR_NUMBER}" >> "${GITHUB_OUTPUT}"
             echo "version=0.0.0-pr.${PR_NUMBER}" >> "${GITHUB_OUTPUT}"
-            exit 0
+          else
+            echo "ref=${GITHUB_SHA}" >> "${GITHUB_OUTPUT}"
           fi
-          tag="${PUSH_TAG}"
-          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
-            tag="${DISPATCH_TAG}"
-          fi
-          if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::The publish ref must be a SemVer tag beginning with v (got ${tag})."
-            exit 1
-          fi
-          echo "ref=${tag}" >> "${GITHUB_OUTPUT}"
-          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
-          echo "version=${tag#v}" >> "${GITHUB_OUTPUT}"
 
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,9 +47,14 @@ jobs:
         id: source
         run: |
           set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          if [[ ! "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::package.json version is not SemVer: ${version}"
+            exit 1
+          fi
           echo "commit=$(git rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
           echo "timestamp=$(git show -s --format=%cI HEAD)" >> "${GITHUB_OUTPUT}"
-          echo "version=${{ steps.ref.outputs.tag }}" | sed 's/^version=v/version=/' >> "${GITHUB_OUTPUT}"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.6.0
@@ -80,7 +65,7 @@ jobs:
           driver: docker-container
 
       - name: Log in to GHCR
-        if: ${{ github.event_name != 'pull_request' }}
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ${{ env.REGISTRY }}
@@ -93,17 +78,17 @@ jobs:
         with:
           images: ${{ env.IMAGE_NAME }}
           tags: |
-            type=semver,pattern={{version}},value=${{ steps.ref.outputs.tag }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ steps.ref.outputs.tag }}
-            type=semver,pattern={{major}},value=${{ steps.ref.outputs.tag }}
-            type=raw,value=latest,enable=${{ !contains(steps.ref.outputs.tag, '-') }}
+            type=semver,pattern={{version}},value=v${{ steps.source.outputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ steps.source.outputs.version }}
+            type=semver,pattern={{major}},value=v${{ steps.source.outputs.version }}
+            type=raw,value=latest,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
       - name: Build and push image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name != 'pull_request' }}
+          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
