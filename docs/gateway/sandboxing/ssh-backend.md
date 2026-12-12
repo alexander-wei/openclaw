@@ -46,6 +46,8 @@ continue to be adopted without reseeding.
         workspaceAccess: "rw",
         ssh: {
           target: "user@gateway-host:22",
+          // Shell used for command payloads; bootstrap scripts continue to use /bin/sh.
+          shell: "/bin/bash",
           workspaceRoot: "/tmp/openclaw-sandboxes",
           strictHostKeyChecking: true,
           updateHostKeys: true,
@@ -63,7 +65,7 @@ continue to be adopted without reseeding.
 }
 ```
 
-Defaults: `command: "ssh"`, `workspaceRoot: "/tmp/openclaw-sandboxes"`, `strictHostKeyChecking: true`, `updateHostKeys: true`.
+Defaults: `command: "ssh"`, `shell: "/bin/sh"`, `workspaceRoot: "/tmp/openclaw-sandboxes"`, `strictHostKeyChecking: true`, `updateHostKeys: true`. The configured `shell` is used only for command payloads; transport and bootstrap scripts remain on `/bin/sh`.
 
 - **Lifecycle**: OpenClaw creates a per-scope remote root under `sandbox.ssh.workspaceRoot`. On first use after create or recreate, it seeds that remote workspace from the local workspace once. After that, `exec`, `read`, `write`, `edit`, `apply_patch`, prompt media reads, and inbound media staging run directly against the remote workspace over SSH. OpenClaw does not sync remote changes back to the local workspace automatically.
 - **Workspace ownership**: the remote workspace root and its ancestors must belong to root or the SSH account. Group- or world-writable ancestors need sticky protection, and the per-scope root must be a real directory without group or other write access. OpenClaw creates missing parent directories with mode `0700` and removes group and other write access from workspace and per-scope roots owned by the SSH account. Existing workspace contents remain intact. If a path is unsafe, the tool fails with `unsafe remote sandbox workspace path` and identifies the directory to repair. You can also configure a `workspaceRoot` that only root and the SSH account control.
